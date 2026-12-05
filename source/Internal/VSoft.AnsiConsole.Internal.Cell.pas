@@ -101,7 +101,8 @@ begin
     cp := Ord(s[i]);
     // Surrogate pair - combine to astral plane code point and consult the
     // full Wide/Zero tables. Consumes both code units.
-    if (cp >= $D800) and (cp <= $DBFF) and (i < Length(s)) then
+    if (cp >= $D800) and (cp <= $DBFF) and (i < Length(s))
+       and (Ord(s[i + 1]) >= $DC00) and (Ord(s[i + 1]) <= $DFFF) then
     begin
       cp := Cardinal((Integer(cp) - $D800) shl 10)
           + Cardinal(Integer(Ord(s[i + 1])) - $DC00) + $10000;
