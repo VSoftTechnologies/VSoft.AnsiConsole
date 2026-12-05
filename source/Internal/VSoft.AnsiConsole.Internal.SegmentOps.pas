@@ -94,11 +94,19 @@ begin
     result := line;
 end;
 
-procedure SplitSegmentAt(const seg : TAnsiSegment; cellOffset : Integer;
-                          out left, right : TAnsiSegment);
+{ Walks code points by their own cell width: a character that would cross
+  cellOffset goes right, a surrogate pair is never split, and a zero-width
+  mark stays with the character before it. takeAtLeastOne puts the first
+  visible character on the left even when it is wider than cellOffset, for
+  a caller at the start of a line, which would otherwise loop. }
+procedure SplitSegmentAtEx(const seg : TAnsiSegment; cellOffset : Integer;
+                            takeAtLeastOne : Boolean;
+                            out left, right : TAnsiSegment);
 var
   i       : Integer;
   running : Integer;
+  cpLen   : Integer;
+  cpWidth : Integer;
   txt     : string;
   style   : TAnsiStyle;
 begin
@@ -112,7 +120,7 @@ begin
   txt := seg.Value;
   style := seg.Style;
 
-  if cellOffset <= 0 then
+  if (cellOffset <= 0) and not takeAtLeastOne then
   begin
     left := TAnsiSegment.Text('', style);
     right := seg;
@@ -120,9 +128,19 @@ begin
   end;
 
   running := 0;
-  for i := 1 to Length(txt) do
+  i := 1;
+  while i <= Length(txt) do
   begin
-    if running >= cellOffset then
+    cpLen := 1;
+    if (Ord(txt[i]) >= $D800) and (Ord(txt[i]) <= $DBFF) and (i < Length(txt))
+       and (Ord(txt[i + 1]) >= $DC00) and (Ord(txt[i + 1]) <= $DFFF) then
+      cpLen := 2;
+    if cpLen = 1 then
+      cpWidth := CellLengthChar(txt[i])
+    else
+      cpWidth := CellLength(Copy(txt, i, cpLen));
+    if (cpWidth > 0) and (running + cpWidth > cellOffset)
+       and not (takeAtLeastOne and (running = 0)) then
     begin
       if seg.IsWhitespace then
         left := TAnsiSegment.Whitespace(Copy(txt, 1, i - 1), style)
@@ -134,12 +152,19 @@ begin
         right := TAnsiSegment.Text(Copy(txt, i, MaxInt), style);
       Exit;
     end;
-    Inc(running, CellLengthChar(txt[i]));
+    Inc(running, cpWidth);
+    Inc(i, cpLen);
   end;
 
   // cellOffset >= segment width: all on the left
   left := seg;
   right := TAnsiSegment.Text('', style);
+end;
+
+procedure SplitSegmentAt(const seg : TAnsiSegment; cellOffset : Integer;
+                          out left, right : TAnsiSegment);
+begin
+  SplitSegmentAtEx(seg, cellOffset, False, left, right);
 end;
 
 function MergeSegments(const segs : TAnsiSegments) : TAnsiSegments;
@@ -260,7 +285,9 @@ begin
         Break;
       end;
 
-      SplitSegmentAt(remaining, maxWidth - width, left, right);
+      // At the start of a line take at least one character, so one wider
+      // than maxWidth ends up alone on its line.
+      SplitSegmentAtEx(remaining, maxWidth - width, width = 0, left, right);
       if left.Value <> '' then
         PushSeg(left);
       NewLine;
@@ -445,7 +472,7 @@ begin
           remaining := pieces[k];
           while width + SegmentCellCount(remaining) > maxWidth do
           begin
-            SplitSegmentAt(remaining, maxWidth - width, left, right);
+            SplitSegmentAtEx(remaining, maxWidth - width, width = 0, left, right);
             if left.Value <> '' then
               PushPiece(left);
             AddLine(MergeSegments(line));
