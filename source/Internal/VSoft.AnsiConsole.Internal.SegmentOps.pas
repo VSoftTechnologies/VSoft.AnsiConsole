@@ -477,6 +477,7 @@ var
   segW     : Integer;
   left, right : TAnsiSegment;
   lastStyle : TAnsiStyle;
+  dots      : string;
 
   procedure Push(const seg : TAnsiSegment);
   begin
@@ -500,11 +501,13 @@ begin
     Exit;
   end;
 
-  // Reserve room for ellipsis if requested.
+  // Reserve room for ellipsis if requested. Below 3 cells the ellipsis
+  // itself is cut to maxWidth, so the result still fits.
+  dots := Copy(ELLIPSIS, 1, maxWidth);
   budget := maxWidth;
   if addEllipsis then
   begin
-    budget := budget - Length(ELLIPSIS);
+    budget := budget - Length(dots);
     if budget < 0 then budget := 0;
   end;
 
@@ -541,7 +544,7 @@ begin
   end;
 
   if addEllipsis then
-    Push(TAnsiSegment.Text(ELLIPSIS, lastStyle));
+    Push(TAnsiSegment.Text(dots, lastStyle));
 end;
 
 end.
